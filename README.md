@@ -1,1 +1,7 @@
-# j5-peta-data
+# Data peta 3D
+
+File peta kecil (PMTiles) berisi jalan, bangunan, rel, taman, dan titik penting, dibuat otomatis sebulan sekali dari
+OpenStreetMap dengan [Planetiler](https://github.com/onthegomap/planetiler). Hasilnya ada di
+[Releases](../../releases/tag/peta). Skemanya `j5_peta3d.yml`.
+
+Data © kontributor OpenStreetMap, tersedia dengan [Open Database License (ODbL)](https://www.openstreetmap.org/copyright).
