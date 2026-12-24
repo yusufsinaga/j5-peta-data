@@ -9,12 +9,15 @@
 
 schema_name: J5 Peta3D
 schema_description: Jalan, bangunan, rel, permukaan, dan titik penting untuk tampilan Peta 3D J5Launcher
-attribution: '<a href="https://www.openstreetmap.org/copyright" target="_blank">&copy; OpenStreetMap</a>'
+attribution: '<a href="https://www.openstreetmap.org/copyright" target="_blank">&copy; OpenStreetMap</a>, <a href="https://docs.overturemaps.org/attribution/" target="_blank">Overture Maps Foundation</a>'
 
 sources:
   osm:
     type: osm
     local_path: java.osm.pbf
+  overture:
+    type: geopackage
+    local_path: bangunan.gpkg
 
 args:
   minzoom: 13
@@ -93,6 +96,14 @@ layers:
             tag_value: shop
           - key: kantor
             tag_value: office
+
+      # Bangunan yang belum ada di OpenStreetMap (Google, Microsoft; lewat Overture Maps), hanya denahnya
+      - source: overture
+        geometry: polygon
+        min_zoom: 14
+        attributes:
+          - key: jenis
+            value: 'yes'
 
   # ---------------- permukaan: taman & air ----------------
   - id: permukaan

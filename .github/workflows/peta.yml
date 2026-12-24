@@ -1,7 +1,7 @@
 name: Buat peta
 on:
   workflow_dispatch:
-  push: { branches: [main], paths: ['j5_peta3d.yml', '.github/workflows/peta.yml'] }
+  push: { branches: [main], paths: ['j5_peta3d.yml', 'bangunan_overture.py', '.github/workflows/peta.yml'] }
   schedule: [{ cron: '23 19 3 * *' }] # sekali sebulan
 permissions: { contents: write }
 concurrency: peta
@@ -17,6 +17,7 @@ jobs:
       - name: Unduh data OpenStreetMap dan alat
         run: |
           sudo apt-get install -y -q osmium-tool >/dev/null
+          python3 -m venv alat && alat/bin/pip install -q pyarrow
           curl -fL --retry 5 --retry-all-errors -o java.osm.pbf https://download.geofabrik.de/asia/indonesia/java-latest.osm.pbf
           curl -fL --retry 5 --retry-all-errors -o java.md5 https://download.geofabrik.de/asia/indonesia/java-latest.osm.pbf.md5
           test "$(cut -d' ' -f1 java.md5)" = "$(md5sum java.osm.pbf | cut -d' ' -f1)"
@@ -27,16 +28,17 @@ jobs:
         run: |
           mkdir hasil
           buat() { # nama, barat,selatan,timur,utara
+            alat/bin/python bangunan_overture.py "$2" "$1.gpkg"
             osmium extract -b "$2" -s smart java.osm.pbf -o "$1.osm.pbf" --overwrite
-            sed "s#local_path: java.osm.pbf#local_path: $1.osm.pbf#" j5_peta3d.yml > "$1.yml"
-            java -Xmx6g -jar planetiler.jar generate-custom --schema="$1.yml" --bounds="$2" --output="hasil/$1.pmtiles" --download=false --force
+            sed "s#local_path: java.osm.pbf#local_path: $1.osm.pbf#; s#local_path: bangunan.gpkg#local_path: $1.gpkg#" j5_peta3d.yml > "$1.yml"
+            java -Xmx6g -jar planetiler.jar generate-custom --schema="$1.yml" --bounds="$2" --output="hasil/$1-v2.pmtiles" --download=false --force
           }
           buat jabodetabek 106.48,-6.62,107.18,-6.02
           buat uji-jatinegara 106.856,-6.228,106.884,-6.201
-          cd hasil && ls -l && sha256sum *.pmtiles > SHA256SUMS && test "$(stat -c %s jabodetabek.pmtiles)" -gt 5000000
+          cd hasil && ls -l && sha256sum *.pmtiles > SHA256SUMS-v2 && test "$(stat -c %s jabodetabek-v2.pmtiles)" -gt 5000000
       - name: Simpan ke Releases
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          printf 'Data peta © kontributor OpenStreetMap, lisensi ODbL (https://www.openstreetmap.org/copyright).\nDiunduh dari Geofabrik, dibuat %s.\n' "$(date -u +%F)" > catatan.md
+          printf 'Data peta © kontributor OpenStreetMap, lisensi ODbL (https://www.openstreetmap.org/copyright).\nBangunan tambahan: Google Open Buildings dan Microsoft ML Buildings lewat Overture Maps Foundation (overturemaps.org), ODbL.\nFile -v2 dibuat %s; file tanpa -v2 dipakai versi lama launcher.\n' "$(date -u +%F)" > catatan.md
           gh release view peta >/dev/null 2>&1 && gh release edit peta --notes-file catatan.md || gh release create peta --title "Data peta" --notes-file catatan.md
           gh release upload peta hasil/* --clobber
