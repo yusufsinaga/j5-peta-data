@@ -16,12 +16,14 @@ jobs:
         run: echo "wilayah=$(jq -c '[.[] | {id, batas:(.batas|map(tostring)|join(","))}] + [{id:"uji-jatinegara", batas:"106.856,-6.228,106.884,-6.201"}]' wilayah.json)" >> "$GITHUB_OUTPUT"
       - run: |
           sudo apt-get install -y -q osmium-tool >/dev/null
-          curl -fL --retry 5 --retry-all-errors -o java.osm.pbf https://download.geofabrik.de/asia/indonesia/java-latest.osm.pbf
-          curl -fL --retry 5 --retry-all-errors -o java.md5 https://download.geofabrik.de/asia/indonesia/java-latest.osm.pbf.md5
+          curl -sSfL --retry 5 --retry-all-errors -o java.osm.pbf https://download.geofabrik.de/asia/indonesia/java-latest.osm.pbf
+          curl -sSfL --retry 5 --retry-all-errors -o java.md5 https://download.geofabrik.de/asia/indonesia/java-latest.osm.pbf.md5
           test "$(cut -d' ' -f1 java.md5)" = "$(md5sum java.osm.pbf | cut -d' ' -f1)"
           mkdir potong
-          echo '${{ steps.daftar.outputs.wilayah }}' | jq '{directory:"potong", extracts:[.[] | {output:(.id+".osm.pbf"), bbox:(.batas|split(",")|map(tonumber))}]}' > potong.json
-          osmium extract -c potong.json -s smart java.osm.pbf && ls -l potong
+          # satu per satu: sekaligus melebihi memori server
+          echo '${{ steps.daftar.outputs.wilayah }}' | jq -r '.[]|.id+" "+.batas' | while read -r id b; do
+            osmium extract --no-progress -s smart -b "$b" -o "potong/$id.osm.pbf" java.osm.pbf; done
+          ls -l potong; test "$(ls potong | wc -l)" = "$(echo '${{ steps.daftar.outputs.wilayah }}' | jq length)"
       - uses: actions/upload-artifact@v4
         with: { name: osm, path: potong, retention-days: 1, compression-level: 0 }
   peta:
@@ -40,8 +42,8 @@ jobs:
         run: |
           mv "potong/$ID.osm.pbf" . && rm -r potong
           python3 -m venv alat && alat/bin/pip install -q pyarrow
-          curl -fL --retry 5 --retry-all-errors -o planetiler.jar "https://github.com/onthegomap/planetiler/releases/download/v$PLANETILER/planetiler.jar"
-          curl -fL --retry 5 --retry-all-errors -o planetiler.sha256 "https://github.com/onthegomap/planetiler/releases/download/v$PLANETILER/planetiler.jar.sha256"
+          curl -sSfL --retry 5 --retry-all-errors -o planetiler.jar "https://github.com/onthegomap/planetiler/releases/download/v$PLANETILER/planetiler.jar"
+          curl -sSfL --retry 5 --retry-all-errors -o planetiler.sha256 "https://github.com/onthegomap/planetiler/releases/download/v$PLANETILER/planetiler.jar.sha256"
           test "$(cut -d' ' -f1 planetiler.sha256)" = "$(sha256sum planetiler.jar | cut -d' ' -f1)"
           alat/bin/python bangunan_overture.py "$BATAS" "$ID.gpkg"
           sed "s#local_path: java.osm.pbf#local_path: $ID.osm.pbf#; s#local_path: bangunan.gpkg#local_path: $ID.gpkg#" j5_peta3d.yml > "$ID.yml"
