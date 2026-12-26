@@ -1,6 +1,6 @@
 [
   {"id": "banten", "nama": "Banten", "en": "Banten", "batas": [105.05, -7.10, 106.55, -5.75]},
-  {"id": "jabodetabek", "nama": "Jabodetabek", "en": "Greater Jakarta", "batas": [106.48, -6.62, 107.18, -6.02]},
+  {"id": "jabodetabek", "nama": "Jabodetabek", "en": "Greater Jakarta", "batas": [106.48, -6.62, 107.18, -5.85]},
   {"id": "sukabumi", "nama": "Sukabumi & Cianjur", "en": "Sukabumi & Cianjur", "batas": [106.45, -7.90, 107.18, -6.55]},
   {"id": "bandung", "nama": "Bandung, Karawang & Garut", "en": "Bandung, Karawang & Garut", "batas": [107.10, -7.90, 108.05, -5.85]},
   {"id": "cirebon", "nama": "Cirebon & Tasikmalaya", "en": "Cirebon & Tasikmalaya", "batas": [107.95, -7.95, 109.05, -6.15]},
