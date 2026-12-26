@@ -1,44 +1,69 @@
 name: Buat peta
 on:
   workflow_dispatch:
-  push: { branches: [main], paths: ['j5_peta3d.yml', 'bangunan_overture.py', '.github/workflows/peta.yml'] }
+  push: { branches: [main], paths: ['j5_peta3d.yml', 'bangunan_overture.py', 'wilayah.json', '.github/workflows/peta.yml'] }
   schedule: [{ cron: '23 19 3 * *' }] # sekali sebulan
 permissions: { contents: write }
 concurrency: peta
 jobs:
-  peta:
+  siapkan: # unduh OpenStreetMap sekali, potong per wilayah
     runs-on: ubuntu-latest
-    timeout-minutes: 90
-    env: { PLANETILER: 0.11.2 }
+    timeout-minutes: 60
+    outputs: { wilayah: '${{ steps.daftar.outputs.wilayah }}' }
+    steps:
+      - uses: actions/checkout@v5
+      - id: daftar
+        run: echo "wilayah=$(jq -c '[.[] | {id, batas:(.batas|map(tostring)|join(","))}] + [{id:"uji-jatinegara", batas:"106.856,-6.228,106.884,-6.201"}]' wilayah.json)" >> "$GITHUB_OUTPUT"
+      - run: |
+          sudo apt-get install -y -q osmium-tool >/dev/null
+          curl -fL --retry 5 --retry-all-errors -o java.osm.pbf https://download.geofabrik.de/asia/indonesia/java-latest.osm.pbf
+          curl -fL --retry 5 --retry-all-errors -o java.md5 https://download.geofabrik.de/asia/indonesia/java-latest.osm.pbf.md5
+          test "$(cut -d' ' -f1 java.md5)" = "$(md5sum java.osm.pbf | cut -d' ' -f1)"
+          mkdir potong
+          echo '${{ steps.daftar.outputs.wilayah }}' | jq '{directory:"potong", extracts:[.[] | {output:(.id+".osm.pbf"), bbox:(.batas|split(",")|map(tonumber))}]}' > potong.json
+          osmium extract -c potong.json -s smart java.osm.pbf && ls -l potong
+      - uses: actions/upload-artifact@v4
+        with: { name: osm, path: potong, retention-days: 1, compression-level: 0 }
+  peta:
+    needs: siapkan
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy: { fail-fast: false, matrix: { w: '${{ fromJSON(needs.siapkan.outputs.wilayah) }}' } }
+    env: { PLANETILER: 0.11.2, ID: '${{ matrix.w.id }}', BATAS: '${{ matrix.w.batas }}' }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: '25' } # Planetiler 0.11 butuh Java 25
-      - name: Unduh data OpenStreetMap dan alat
+      - uses: actions/download-artifact@v4
+        with: { name: osm, path: potong }
+      - name: Buat file peta
         run: |
-          sudo apt-get install -y -q osmium-tool >/dev/null
+          mv "potong/$ID.osm.pbf" . && rm -r potong
           python3 -m venv alat && alat/bin/pip install -q pyarrow
-          curl -fL --retry 5 --retry-all-errors -o java.osm.pbf https://download.geofabrik.de/asia/indonesia/java-latest.osm.pbf
-          curl -fL --retry 5 --retry-all-errors -o java.md5 https://download.geofabrik.de/asia/indonesia/java-latest.osm.pbf.md5
-          test "$(cut -d' ' -f1 java.md5)" = "$(md5sum java.osm.pbf | cut -d' ' -f1)"
           curl -fL --retry 5 --retry-all-errors -o planetiler.jar "https://github.com/onthegomap/planetiler/releases/download/v$PLANETILER/planetiler.jar"
           curl -fL --retry 5 --retry-all-errors -o planetiler.sha256 "https://github.com/onthegomap/planetiler/releases/download/v$PLANETILER/planetiler.jar.sha256"
           test "$(cut -d' ' -f1 planetiler.sha256)" = "$(sha256sum planetiler.jar | cut -d' ' -f1)"
-      - name: Buat file peta per wilayah
-        run: |
-          mkdir hasil
-          buat() { # nama, barat,selatan,timur,utara
-            alat/bin/python bangunan_overture.py "$2" "$1.gpkg"
-            osmium extract -b "$2" -s smart java.osm.pbf -o "$1.osm.pbf" --overwrite
-            sed "s#local_path: java.osm.pbf#local_path: $1.osm.pbf#; s#local_path: bangunan.gpkg#local_path: $1.gpkg#" j5_peta3d.yml > "$1.yml"
-            java -Xmx6g -jar planetiler.jar generate-custom --schema="$1.yml" --bounds="$2" --output="hasil/$1-v2.pmtiles" --download=false --force
-          }
-          buat jabodetabek 106.48,-6.62,107.18,-6.02
-          buat uji-jatinegara 106.856,-6.228,106.884,-6.201
-          cd hasil && ls -l && sha256sum *.pmtiles > SHA256SUMS-v2 && test "$(stat -c %s jabodetabek-v2.pmtiles)" -gt 5000000
+          alat/bin/python bangunan_overture.py "$BATAS" "$ID.gpkg"
+          sed "s#local_path: java.osm.pbf#local_path: $ID.osm.pbf#; s#local_path: bangunan.gpkg#local_path: $ID.gpkg#" j5_peta3d.yml > "$ID.yml"
+          java -Xmx8g -jar planetiler.jar generate-custom --schema="$ID.yml" --bounds="$BATAS" --output="$ID-v2.pmtiles" --download=false --force
+          ls -l *.pmtiles; test "$(stat -c %s "$ID-v2.pmtiles")" -gt 500000; test "$(stat -c %s "$ID-v2.pmtiles")" -lt 2000000000
       - name: Simpan ke Releases
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          printf 'Data peta © kontributor OpenStreetMap, lisensi ODbL (https://www.openstreetmap.org/copyright).\nBangunan tambahan: Google Open Buildings dan Microsoft ML Buildings lewat Overture Maps Foundation (overturemaps.org), ODbL.\nFile -v2 dibuat %s; file tanpa -v2 dipakai versi lama launcher.\n' "$(date -u +%F)" > catatan.md
-          gh release view peta >/dev/null 2>&1 && gh release edit peta --notes-file catatan.md || gh release create peta --title "Data peta" --notes-file catatan.md
-          gh release upload peta hasil/* --clobber
+          gh release view peta >/dev/null 2>&1 || gh release create peta --title "Data peta" --notes "Data peta" || true
+          for i in 1 2 3; do gh release upload peta "$ID-v2.pmtiles" --clobber && exit 0; sleep 20; done; exit 1
+  daftar: # daftar wilayah yang dibaca launcher, hanya yang filenya ada
+    needs: peta
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/peta" > rilis.json
+          jq --slurpfile r rilis.json --arg t "$(date -u +%F)" '{versi:1, dibuat:$t, wilayah:[.[] | . as $w | ($r[0].assets[] | select(.name == ($w.id+"-v2.pmtiles") and .state == "uploaded")) as $f | $w + {file:$f.name, ukuran:$f.size, sha256:($f.digest|ltrimstr("sha256:"))}]}' wilayah.json > wilayah-v2.json
+          jq -r '.assets[] | select(.name|endswith("-v2.pmtiles")) | (.digest|ltrimstr("sha256:"))+"  "+.name' rilis.json > SHA256SUMS-v2
+          cat wilayah-v2.json SHA256SUMS-v2; test "$(jq '.wilayah|length' wilayah-v2.json)" -ge 1
+          printf 'Data peta © kontributor OpenStreetMap, lisensi ODbL (https://www.openstreetmap.org/copyright).\nBangunan tambahan: Google Open Buildings dan Microsoft ML Buildings lewat Overture Maps Foundation (overturemaps.org), ODbL.\nDaftar wilayah: wilayah-v2.json. Dibuat %s; file tanpa -v2 dipakai versi lama launcher.\n' "$(date -u +%F)" > catatan.md
+          gh release edit peta --notes-file catatan.md
+          gh release upload peta wilayah-v2.json SHA256SUMS-v2 --clobber

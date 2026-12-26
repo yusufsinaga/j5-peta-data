@@ -7,3 +7,6 @@ OpenStreetMap dengan [Planetiler](https://github.com/onthegomap/planetiler). Has
 Data © kontributor OpenStreetMap, tersedia dengan [Open Database License (ODbL)](https://www.openstreetmap.org/copyright).
 Bangunan yang belum ada di sana diambil dari Google Open Buildings dan Microsoft ML Buildings lewat
 [Overture Maps Foundation](https://overturemaps.org) (ODbL), dengan `bangunan_overture.py`. File berakhiran `-v2` memuat keduanya.
+
+Wilayahnya diatur di `wilayah.json` (sekarang seluruh Pulau Jawa dan Madura). Launcher membaca daftar `wilayah-v2.json` di Releases,
+jadi wilayah baru cukup ditambah di sini.
